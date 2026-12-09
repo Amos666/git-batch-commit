@@ -55,6 +55,14 @@ export interface BranchRef {
 
 export type DiffSide = 'head' | 'staged' | 'worktree';
 
+/** Editor-area webview panels this extension can open. */
+export type EditorView = 'push' | 'commit';
+
+export interface PushScope {
+  checkedIds: string[];
+  includeAhead: boolean;
+}
+
 export interface HunkInfo {
   id: number;
   header: string;
@@ -161,6 +169,11 @@ export interface RequestMap {
   'ui.retryInTerminal': { params: { repoId: string; command: string }; result: void };
   'ui.openGitSettings': { params: undefined; result: void };
   'ui.focus': { params: { focused: boolean }; result: void };
+  'ui.openEditor': {
+    params: { view: EditorView; checkedIds?: string[]; includeAhead?: boolean };
+    result: void;
+  };
+  'ui.closeEditor': { params: { view: EditorView }; result: void };
   'ui.metric': { params: { name: string; ms: number }; result: void };
   'ui.reloadWindow': { params: undefined; result: void };
   'changelist.list': { params: undefined; result: ChangelistState };
@@ -210,11 +223,11 @@ export interface EventMap {
   'mode.changed': { mode: CommitMode };
   'options.changed': { options: CommitOptionsState };
   'checks.progress': { checkId: CheckId; status: 'running' | 'done' };
+  'push.scope': PushScope;
   'ui.command': {
     command:
       | 'commit'
       | 'commitAndPush'
-      | 'push'
       | 'diff'
       | 'addToVcs'
       | 'moveChangelist'

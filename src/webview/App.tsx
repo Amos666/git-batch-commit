@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { StoreProvider, useInstance, usePanelStore, useStoreApi } from './state/StoreContext';
 import type { PanelStoreInstance } from './state/createStore';
 import { isEditableTarget, resolveKey, TEXTAREA_ALLOWED } from './state/keymap';
 import { splitRefKey } from './state/types';
+import { STRINGS } from './strings/en';
 import { TabBar } from './components/TabBar';
 import { Toolbar } from './components/Toolbar';
 import { ChangeTree } from './components/tree/ChangeTree';
@@ -14,6 +15,7 @@ import { StashTab } from './components/StashTab';
 import { LogView } from './components/LogView';
 import { ContextMenu } from './components/menus/ContextMenu';
 import { Dialogs } from './components/dialogs/Dialogs';
+import { PushPanel } from './components/push/PushPanel';
 import { BranchPopup } from './components/BranchPopup';
 import { SequencerBanner } from './components/banners/SequencerBanner';
 import { MergeBanner } from './components/banners/MergeBanner';
@@ -128,7 +130,7 @@ function useKeymap(): void {
           break;
         case 'push':
           e.preventDefault();
-          s.requestPush([]);
+          s.openPushEditor([]);
           break;
         case 'diff': {
           const first = refs[0];
@@ -224,6 +226,95 @@ export function App() {
   );
 }
 
+/** Push Commits window in the editor area; the host opens and closes the tab. */
+export function PushApp({ scope }: { scope: { checkedIds: string[]; includeAhead: boolean } }) {
+  usePanelLifecycle(false);
+  const instance = useInstance();
+  const api = useStoreApi();
+  const panelState = usePanelStore((s) => s.panelState);
+  const dialog = usePanelStore((s) => s.dialog);
+  const pushCompleted = usePanelStore((s) => s.pushCompleted);
+  const started = useRef(false);
+  const close = (): void => {
+    void instance.request('ui.closeEditor', { view: 'push' }).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (panelState === 'ready' && !started.current) {
+      started.current = true;
+      api.getState().requestPush(scope.checkedIds, scope.includeAhead);
+    }
+  }, [api, panelState, scope]);
+
+  useEffect(() => {
+    if (pushCompleted) {
+      close();
+    }
+  }, [pushCompleted]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !api.getState().dialogBusy) {
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [api]);
+
+  return (
+    <div className="gbc-panel gbc-editor-push" data-testid="push-panel">
+      <ProtocolMismatchBanner />
+      <BackendUnavailable />
+      <InitializingBanner />
+      <ErrorBanner />
+      {dialog?.kind === 'push' ? (
+        <PushPanel dialog={dialog} onClose={close} />
+      ) : (
+        <div className="gbc-empty" data-testid="push-empty">
+          {STRINGS.editor.pushEmpty}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Commit tool window in the editor area: changes on the left, message and options on the right. */
+export function CommitEditorApp() {
+  usePanelLifecycle(false);
+  useKeymap();
+  const panelState = usePanelStore((s) => s.panelState);
+  return (
+    <div className="gbc-panel gbc-editor-commit" data-testid="commit-editor">
+      <ProtocolMismatchBanner />
+      <BackendUnavailable />
+      <InitializingBanner />
+      <SequencerBanner />
+      <MergeBanner />
+      <IndexModifiedBanner />
+      <ErrorBanner />
+      <ProgressBanner />
+      {panelState === 'ready' && (
+        <div className="gbc-editor-cols">
+          <div className="gbc-editor-col gbc-editor-left">
+            <Toolbar />
+            <ChangeTree />
+          </div>
+          <div className="gbc-editor-col gbc-editor-right">
+            <MessageEditor />
+            <OptionsPanel />
+            <CommitActions />
+          </div>
+        </div>
+      )}
+      <ContextMenu />
+      <Dialogs />
+      <BranchPopup />
+    </div>
+  );
+}
+
 /** Entry for the standalone Log webview view (Alt+9). */
 export function LogApp() {
   // only the commit view owns gitBatchCommit.panelFocused; a hidden log
@@ -247,6 +338,26 @@ export function LogApp() {
   );
 }
 
-export function Root({ instance, view }: { instance: PanelStoreInstance; view: 'commit' | 'log' }) {
-  return <StoreProvider instance={instance}>{view === 'log' ? <LogApp /> : <App />}</StoreProvider>;
+export function Root({
+  instance,
+  view,
+  scope,
+}: {
+  instance: PanelStoreInstance;
+  view: 'commit' | 'log' | 'push' | 'commitEditor';
+  scope?: { checkedIds: string[]; includeAhead: boolean };
+}) {
+  return (
+    <StoreProvider instance={instance}>
+      {view === 'log' ? (
+        <LogApp />
+      ) : view === 'push' ? (
+        <PushApp scope={scope ?? { checkedIds: [], includeAhead: true }} />
+      ) : view === 'commitEditor' ? (
+        <CommitEditorApp />
+      ) : (
+        <App />
+      )}
+    </StoreProvider>
+  );
 }

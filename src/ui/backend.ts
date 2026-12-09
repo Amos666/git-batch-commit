@@ -21,7 +21,7 @@ import { createVscodeGitKernel } from '../kernel/vscodeGitKernel';
 import { makeError, mapGitErrorCode } from '../protocol/errors';
 import type { ProtocolError } from '../protocol/errors';
 import { normalizeCommitRequest } from '../protocol/messages';
-import type { BranchRef, EventMap, InitResult, LogPage, PanelSettings } from '../protocol/messages';
+import type { BranchRef, EditorView, EventMap, InitResult, LogPage, PanelSettings, PushScope } from '../protocol/messages';
 import type { ChangelistFileRef, ChangelistState, CommitOptionsState, PanelState, PushFilesResult, PushPreviewEntry, UnavailableReason } from '../protocol/models';
 import { ChangelistService } from '../services/changelistService';
 import type { ChangelistStorage } from '../services/changelistService';
@@ -38,6 +38,7 @@ import { Diagnostics } from './diagnostics';
 import { DiffViewProvider } from './diffViewProvider';
 import { EditorActions } from './editorActions';
 import { EditorBridge } from './editorBridge';
+import { EditorPanelProvider } from './editorPanelProvider';
 import { MessageGateway } from './messageGateway';
 
 interface Services {
@@ -66,7 +67,7 @@ export class Backend implements vscode.Disposable {
   private initPromise: Promise<void> | undefined;
   private panelState: PanelState = 'initializing';
   private unavailableReason: UnavailableReason | undefined;
-  private readonly gateways = new Map<MessageGateway, (() => void)[]>();
+  private readonly gateways = new Map<MessageGateway, { unsubs: (() => void)[]; editor: boolean }>();
   private readonly disposables: vscode.Disposable[] = [];
   private extensionVersion = '0.0.1';
   readonly diagnostics = new Diagnostics();
@@ -187,6 +188,7 @@ export class Backend implements vscode.Disposable {
 
   private exclusionConfirmedThisSession = false;
   private diffView: DiffViewProvider | undefined;
+  private editorPanels: EditorPanelProvider | undefined;
 
   /** Files the next commit would include, for checks scoped to the commit. */
   private includedRefs(s: Services, repoIds: string[]): ChangelistFileRef[] {
@@ -237,19 +239,27 @@ export class Backend implements vscode.Disposable {
   }
 
   dispatchCommand(command: EventMap['ui.command']['command']): void {
-    for (const gateway of this.gateways.keys()) {
-      gateway.emit('ui.command', { command });
+    for (const [gateway, entry] of this.gateways) {
+      // editor-area panels run their own keymap; a host chord must act once
+      if (!entry.editor) {
+        gateway.emit('ui.command', { command });
+      }
     }
   }
 
-  attach(gateway: MessageGateway): vscode.Disposable {
-    this.gateways.set(gateway, []);
+  openEditorPanel(view: EditorView, scope?: PushScope): void {
+    this.editorPanels ??= new EditorPanelProvider(this.context.extensionUri, this, (line) => this.output.appendLine(line));
+    this.editorPanels.open(view, scope);
+  }
+
+  attach(gateway: MessageGateway, opts: { editor?: boolean } = {}): vscode.Disposable {
+    this.gateways.set(gateway, { unsubs: [], editor: opts.editor === true });
     if (this.services) {
       this.wireEvents(gateway);
     }
     this.registerHandlers(gateway);
     return new vscode.Disposable(() => {
-      for (const unsub of this.gateways.get(gateway) ?? []) {
+      for (const unsub of this.gateways.get(gateway)?.unsubs ?? []) {
         unsub();
       }
       this.gateways.delete(gateway);
@@ -261,11 +271,11 @@ export class Backend implements vscode.Disposable {
     if (!s) {
       return;
     }
-    const subs = this.gateways.get(gateway);
-    if (!subs || subs.length > 0) {
+    const entry = this.gateways.get(gateway);
+    if (!entry || entry.unsubs.length > 0) {
       return;
     }
-    subs.push(
+    entry.unsubs.push(
       s.status.onStatusChanged((status) => gateway.emit('status.changed', { status })),
       s.registry.onDidClose((repoId) => gateway.emit('repo.closed', { repoId })),
       s.tracker.onProgress((operation) => gateway.emit('operation.progress', { operation })),
@@ -885,6 +895,17 @@ export class Backend implements vscode.Disposable {
     gateway.register('ui.focus', async (params) => {
       await vscode.commands.executeCommand('setContext', 'gitBatchCommit.panelFocused', params.focused === true);
     });
+    gateway.register('ui.openEditor', async (params) => {
+      this.openEditorPanel(
+        params.view,
+        params.view === 'push'
+          ? { checkedIds: params.checkedIds ?? [], includeAhead: params.includeAhead ?? true }
+          : undefined,
+      );
+    });
+    gateway.register('ui.closeEditor', async (params) => {
+      this.editorPanels?.close(params.view);
+    });
     gateway.register('ui.metric', async (params) => {
       this.recordMetric(params.name, params.ms);
     });
@@ -932,8 +953,9 @@ export class Backend implements vscode.Disposable {
 
   dispose(): void {
     this.diffView?.dispose();
-    for (const [gateway, subs] of this.gateways) {
-      for (const unsub of subs) {
+    this.editorPanels?.dispose();
+    for (const [gateway, entry] of this.gateways) {
+      for (const unsub of entry.unsubs) {
         unsub();
       }
       gateway.dispose();

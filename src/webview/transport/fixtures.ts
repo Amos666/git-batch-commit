@@ -279,6 +279,8 @@ export function defaultHandlers(emit: Emit): MemoryHandlers {
     'ui.retryInTerminal': async () => {},
     'ui.openGitSettings': async () => {},
     'ui.focus': async () => {},
+    'ui.openEditor': async () => {},
+    'ui.closeEditor': async () => {},
     'ui.metric': async () => {},
     'ui.reloadWindow': async () => {},
     'files.rollback': async (params) => {

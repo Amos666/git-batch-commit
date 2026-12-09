@@ -174,6 +174,7 @@ export const STYLES = `
 .gbc-dialog-body { padding: 4px 12px; overflow: auto; font-size: var(--gbc-font-size); }
 .gbc-dialog-body p { margin: 4px 0 8px; }
 .gbc-dialog-error { margin: 0 12px 6px; padding: 4px 8px; background: var(--gbc-error-bg); border-left: 3px solid var(--gbc-error-border); color: var(--gbc-error); font-size: var(--gbc-font-size-small); }
+.gbc-editor-error { margin: 0 12px 6px; padding: 4px 8px; background: var(--gbc-error-bg); border-left: 3px solid var(--gbc-error-border); color: var(--gbc-error); font-size: var(--gbc-font-size-small); }
 .gbc-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px 12px; }
 .gbc-filelist { list-style: none; margin: 4px 0; padding: 0; max-height: 180px; overflow: auto; border: 1px solid var(--gbc-border); border-radius: 3px; }
 .gbc-filelist li { padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--gbc-font-size-small); }
@@ -278,6 +279,22 @@ button.gbc-repo-name { background: none; border: none; color: inherit; font: inh
 .gbc-shelffile { padding-left: 26px; }
 .gbc-stashrow { padding-left: 8px; }
 .gbc-stashdesc { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+
+/* editor-area tool windows (Push Commits / Commit) */
+.gbc-editor-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 6px; border-bottom: 1px solid var(--gbc-border); flex: none; }
+.gbc-editor-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 12px; overflow: hidden; }
+.gbc-editor-body > p { margin: 8px 0; }
+.gbc-editor-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--gbc-border); flex: none; }
+.gbc-editor-push .gbc-pushpanes { flex: 1; min-height: 0; }
+.gbc-editor-push .gbc-pushpanes .gbc-pushlist, .gbc-editor-push .gbc-pushfiles { max-height: none; }
+.gbc-editor-push .gbc-pushcommits { max-height: none; }
+.gbc-editor-cols { display: flex; flex: 1; min-height: 0; }
+.gbc-editor-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.gbc-editor-left { flex: 1 1 55%; border-right: 1px solid var(--gbc-border); }
+.gbc-editor-right { flex: 0 0 45%; max-width: 560px; }
+.gbc-editor-right .gbc-message { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.gbc-editor-right .gbc-message-input { flex: 1; max-height: none; }
+.gbc-editor-right .gbc-options { overflow: auto; max-height: 40%; }
 
 /* log view */
 .gbc-logview { display: flex; flex-direction: column; height: 100%; }

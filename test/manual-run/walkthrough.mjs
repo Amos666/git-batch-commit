@@ -290,8 +290,8 @@ check('mode dialog title = Enable Staging Area', modeTitle === STRINGS.dialogs.m
 await shot(wb, 'w16-modeswitch-light');
 await clickTestId(ev, 'dialog-close');
 
-// 8) batch push: visible Commit and Push button → commit → Push dialog → confirm;
-//    standalone push keybinding; a rejected repo keeps the dialog open with per-row error.
+// 8) batch push in the editor area: Push Commits opens as a full-size tool window,
+//    auto-closes on full success and stays open with per-repo errors when a push is rejected.
 const repoA = path.resolve('test/integration/.tmp/repoA');
 const repoB = path.resolve('test/integration/.tmp/repoB');
 const gitA = (...args) => execFileSync('git', args, { cwd: repoA, stdio: 'pipe' });
@@ -302,12 +302,35 @@ execFileSync('git', ['init', '--bare', '-b', 'main', bareA], { stdio: 'pipe' });
 execFileSync('git', ['init', '--bare', '-b', 'main', bareB], { stdio: 'pipe' });
 gitA('remote', 'add', 'walk-origin', bareA);
 gitB('remote', 'add', 'walk-origin', bareB);
-// the Commit toolbar Push button (left of View Options) opens the same dialog
-await clickTestId(ev, 'tool-push');
-check('toolbar Push button opens the Push dialog', await waitFor(() => has('dialog-push')));
-await clickTestId(ev, 'dialog-close');
-await sleep(300);
-// After a dialog closes, focus can fall back to the workbench: re-focus inside the
+
+// The Push UI lives in the editor area: every entry point asks the host to open it.
+const pushPanel = async (ms = 20000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      return await panel('push-panel');
+    } catch {
+      await sleep(400);
+    }
+  }
+  return null;
+};
+let pp = null;
+const pev = (body) => pp.ev(body);
+const phas = (testId) => pev(`(doc) => !!doc.querySelector('[data-testid="${testId}"]')`);
+const pclick = (testId) => pev(`(doc) => {
+  const el = doc.querySelector('[data-testid="${testId}"]');
+  if (!el) return false;
+  el.click();
+  return true;
+}`);
+const pushTabOpen = () => wb.eval(`Array.from(document.querySelectorAll('.tab')).some(t => (t.textContent || '').includes('Push Commits'))`);
+const openPush = async () => {
+  await clickTestId(ev, 'tool-push');
+  pp = await pushPanel();
+  return !!pp;
+};
+// After a tab closes, focus can fall back to the workbench: re-focus inside the
 // webview (then blur the textarea) so the panel keymap receives the push chord.
 const pushChord = async () => {
   await ev(`(doc) => { doc.querySelector('[data-testid="commit-message"]')?.focus(); }`);
@@ -317,48 +340,58 @@ const pushChord = async () => {
 };
 const pushRepoARow = `Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'))`;
 const clickRepoACommit = async (msg) => {
-  await ev(`(doc) => {
+  await pev(`(doc) => {
     const row = ${pushRepoARow};
     if (row && !row.querySelector('[data-testid="push-commits"]')) row.querySelector('[data-testid="push-expand"]')?.click();
   }`);
-  const found = await waitFor(() => ev(`(doc) => {
+  const found = await waitFor(() => pev(`(doc) => {
     const row = ${pushRepoARow};
     return Array.from(row?.querySelectorAll('[data-testid="push-commit"]') ?? []).some(c => (c.innerText || '').includes(${JSON.stringify(msg)}));
   }`));
-  await ev(`(doc) => {
+  await pev(`(doc) => {
     const row = ${pushRepoARow};
     Array.from(row?.querySelectorAll('[data-testid="push-commit"]') ?? []).find(c => (c.innerText || '').includes(${JSON.stringify(msg)}))?.click();
   }`);
   return found;
 };
-// vscode.git observes new remotes asynchronously: retry the dialog until the preview sees them
-const openRepoATarget = () => ev(`(doc) => {
+// vscode.git observes new remotes asynchronously: retry the panel until the preview sees them
+const openRepoATarget = () => pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   row?.querySelector('[data-testid="push-target"]')?.click();
   return true;
 }`);
-const repoARemoteVisible = () => ev(`(doc) => {
+const repoARemoteVisible = () => pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   return Array.from(row?.querySelector('[data-testid="push-remote"]')?.options ?? []).some(o => o.value === 'walk-origin');
 }`);
+
+check('toolbar Push button opens Push in the editor area', await openPush());
+check('Push panel lists project rows', await waitFor(() => phas('push-repo')));
+await pclick('push-close');
+check('close button closes the Push tab', await waitFor(async () => !(await pushTabOpen())));
+await pushChord();
+pp = await pushPanel();
+check('push keybinding opens Push in the editor area', !!pp);
+await pclick('push-close');
+await waitFor(async () => !(await pushTabOpen()));
+
 let remotesSeen = false;
 for (let i = 0; i < 6 && !remotesSeen; i++) {
-  await pushChord();
-  await waitFor(() => has('dialog-push'));
+  await openPush();
   await openRepoATarget();
   remotesSeen = await waitFor(repoARemoteVisible, 10000);
   if (!remotesSeen) {
-    await clickTestId(ev, 'dialog-close');
+    await pclick('push-close');
     await sleep(1000);
   }
 }
 check('push preview sees freshly added remotes', remotesSeen);
 // IDEA-style editable target: the remote/branch link opens an editor for any root
-check('target editor exposes remote + branch fields', await ev(`(doc) => {
+check('target editor exposes remote + branch fields', await pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   return !!row?.querySelector('[data-testid="push-remote"]') && !!row?.querySelector('[data-testid="push-branch"]');
 }`));
-await ev(`(doc) => {
+await pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   const input = row?.querySelector('[data-testid="push-branch"]');
   if (input) {
@@ -367,17 +400,17 @@ await ev(`(doc) => {
     input.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
   }
 }`);
-check('editing the branch updates the target link', await waitFor(() => ev(`(doc) => {
+check('editing the branch updates the target link', await waitFor(() => pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   return (row?.querySelector('[data-testid="push-target"]')?.textContent ?? '').includes('walk-target');
 }`)));
 // IDEA semantics: a name that is not on the remote offers creation (empty bare remote → always)
-check('branch editor offers to create a branch missing on the remote', await waitFor(() => ev(`(doc) => {
+check('branch editor offers to create a branch missing on the remote', await waitFor(() => pev(`(doc) => {
   const row = ${pushRepoARow};
   return !!row?.querySelector('[data-testid="push-branch-new"]');
 }`)));
 // restore the default branch so the batch push below targets main
-await ev(`(doc) => {
+await pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   const input = row?.querySelector('[data-testid="push-branch"]');
   if (input) {
@@ -387,8 +420,8 @@ await ev(`(doc) => {
   }
   row?.querySelector('[data-testid="push-target-done"]')?.click();
 }`);
-await clickTestId(ev, 'dialog-close');
-await sleep(300);
+await pclick('push-close');
+await waitFor(async () => !(await pushTabOpen()));
 check('Commit and Push button visible', await has('commit-push-button'));
 // repoB fixture ships a failing pre-commit hook: disable Run Git hooks via the options panel
 await cdp.chord([{ key: 'o', code: 'KeyO', vk: 79, ctrl: true, alt: true }]);
@@ -399,11 +432,12 @@ await sleep(400);
 await setInput(ev, '[data-testid="commit-message"]', 'walkthrough batch push');
 await sleep(300);
 await clickTestId(ev, 'commit-push-button');
-check('commit-and-push opens Push dialog after commit', await waitFor(() => has('dialog-push'), 25000));
-check('push dialog lists project rows with checkboxes', await ev(`(doc) => doc.querySelectorAll('[data-testid="push-repo"] [data-testid="push-check"]').length >= 2`));
+pp = await pushPanel(25000);
+check('commit-and-push opens Push in the editor area after commit', !!pp);
+check('push panel lists project rows with checkboxes', await pev(`(doc) => doc.querySelectorAll('[data-testid="push-repo"] [data-testid="push-check"]').length >= 2`));
 // The workspace also contains fixture repos (sub/nested/repoC/repoW) whose push targets
 // are unreachable or absent: per-root selection lets the user scope the batch (IDEA parity).
-const checkOnly = (names) => ev(`(doc) => {
+const checkOnly = (names) => pev(`(doc) => {
   const want = ${JSON.stringify(names)};
   for (const row of doc.querySelectorAll('[data-testid="push-repo"]')) {
     const name = (row.innerText || '').split('\\n')[0];
@@ -414,47 +448,46 @@ const checkOnly = (names) => ev(`(doc) => {
   }
 }`);
 await checkOnly(['repoA', 'repoB']);
-await ev(`(doc) => {
+await pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   row?.querySelector('[data-testid="push-expand"]')?.click();
 }`);
-check('outgoing commits preview lists the new commit', await waitFor(() => ev(`(doc) => {
+check('outgoing commits preview lists the new commit', await waitFor(() => pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   return (row?.querySelector('[data-testid="push-commits"]')?.innerText ?? '').includes('walkthrough batch push');
 }`)));
 // IDEA right-hand pane: commit selection → its changed files; double-click → editor diff
 await clickRepoACommit('walkthrough batch push');
-check('commit selection loads the changed-files pane', await waitFor(() => ev(`(doc) => doc.querySelectorAll('[data-testid="push-files"] [data-testid="push-file"]').length > 0`)));
-const pushFilePath = await ev(`(doc) => doc.querySelector('[data-testid="push-file"] .gbc-pushfile-path')?.textContent ?? ''`);
+check('commit selection loads the changed-files pane', await waitFor(() => pev(`(doc) => doc.querySelectorAll('[data-testid="push-files"] [data-testid="push-file"]').length > 0`)));
+const pushFilePath = await pev(`(doc) => doc.querySelector('[data-testid="push-file"] .gbc-pushfile-path')?.textContent ?? ''`);
 await shot(wb, 'w17b-push-files');
-await ev(`(doc) => { doc.querySelector('[data-testid="push-file"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }`);
+await pev(`(doc) => { doc.querySelector('[data-testid="push-file"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }`);
 const pushFileBase = pushFilePath.split('/').pop();
 check('double-click opens the file diff in the editor area', await waitFor(() => wb.eval(`Array.from(document.querySelectorAll('.tab')).some(t => (t.textContent || '').includes(${JSON.stringify(pushFileBase)}))`), 15000));
-await ev(`(doc) => {
+await pev(`(doc) => {
   const row = ${pushRepoARow};
   row?.querySelector('[data-testid="push-repo-select"]')?.click();
 }`);
-check('repo selection lists the outgoing range files', await waitFor(() => ev(`(doc) => {
+check('repo selection lists the outgoing range files', await waitFor(() => pev(`(doc) => {
   const head = doc.querySelector('[data-testid="push-files-head"]')?.innerText ?? '';
   return head.includes('main') && doc.querySelectorAll('[data-testid="push-file"]').length > 0;
 }`)));
-await shot(wb, 'w17-push-dialog');
-await clickTestId(ev, 'dialog-ok-main');
-check('push dialog closes after successful batch push', await waitFor(async () => !(await has('dialog-push')), 25000));
+await shot(wb, 'w17-push-panel');
+await pclick('push-confirm-main');
+check('Push tab auto-closes after a fully successful batch push', await waitFor(async () => !(await pushTabOpen()), 25000));
 const bareHead = (bare) => execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { stdio: 'pipe' }).toString().trim();
 check('bare A received the pushed commit', gitA('rev-parse', 'HEAD').toString().trim() === bareHead(bareA));
 check('bare B received the pushed commit (no-upstream auto remote)', gitB('rev-parse', 'HEAD').toString().trim() === bareHead(bareB));
 
 // IDEA remote-branch listing: the target editor suggests branches of the chosen remote
-await pushChord();
-await waitFor(() => has('dialog-push'));
+await openPush();
 await openRepoATarget();
 await waitFor(repoARemoteVisible, 10000);
-check('branch editor lists remote branches of the chosen remote', await waitFor(() => ev(`(doc) => {
+check('branch editor lists remote branches of the chosen remote', await waitFor(() => pev(`(doc) => {
   const row = ${pushRepoARow};
   return Array.from(row?.querySelectorAll('[data-testid="push-branch-option"]') ?? []).some(b => b.textContent === 'main');
 }`)));
-await ev(`(doc) => {
+await pev(`(doc) => {
   const row = ${pushRepoARow};
   const input = row?.querySelector('[data-testid="push-branch"]');
   if (input) {
@@ -463,44 +496,44 @@ await ev(`(doc) => {
     input.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
   }
 }`);
-check('typing filters the list and offers the new branch', await ev(`(doc) => {
+check('typing filters the list and offers the new branch', await pev(`(doc) => {
   const row = ${pushRepoARow};
   const options = Array.from(row?.querySelectorAll('[data-testid="push-branch-option"]') ?? []).map(b => b.textContent);
   return options.length === 0 && !!row?.querySelector('[data-testid="push-branch-new"]');
 }`));
 await shot(wb, 'w17c-push-branchlist');
-await ev(`(doc) => { ${pushRepoARow}?.querySelector('[data-testid="push-target-done"]')?.click(); }`);
+await pev(`(doc) => { ${pushRepoARow}?.querySelector('[data-testid="push-target-done"]')?.click(); }`);
 await checkOnly(['repoA']);
-await clickTestId(ev, 'dialog-ok-main');
-check('push to a new remote branch name completes', await waitFor(async () => !(await has('dialog-push')), 25000));
+await pclick('push-confirm-main');
+check('push to a new remote branch name completes', await waitFor(async () => !(await pushTabOpen()), 25000));
 const createdHead = execFileSync('git', ['--git-dir', bareA, 'rev-parse', 'refs/heads/walk-created'], { stdio: 'pipe' }).toString().trim();
 check('push created the new remote branch (IDEA semantics)', createdHead === gitA('rev-parse', 'HEAD').toString().trim());
 
 // standalone push: only ahead roots default-checked (ahead propagates asynchronously)
 gitA('commit', '-q', '--allow-empty', '-m', 'walk ahead');
-const repoAChecked = () => ev(`(doc) => {
+const repoAChecked = () => pev(`(doc) => {
   const row = Array.from(doc.querySelectorAll('[data-testid="push-repo"]')).find(r => (r.innerText || '').includes('repoA'));
   return row?.querySelector('[data-testid="push-check"]')?.checked === true;
 }`);
 let aheadChecked = false;
 for (let i = 0; i < 8 && !aheadChecked; i++) {
   await sleep(1000);
-  await pushChord();
-  await waitFor(() => has('dialog-push'));
+  await openPush();
   aheadChecked = await repoAChecked();
   if (!aheadChecked) {
-    await clickTestId(ev, 'dialog-close');
+    await pclick('push-close');
+    await waitFor(async () => !(await pushTabOpen()));
   }
 }
-check('standalone push opens dialog', await has('dialog-push'));
+check('standalone push opens the Push panel', !!pp);
 check('ahead repo default-checked', aheadChecked);
 await clickRepoACommit('walk ahead');
-check('empty commit shows the no-files state', await waitFor(() => has('push-files-empty')));
+check('empty commit shows the no-files state', await waitFor(() => phas('push-files-empty')));
 await checkOnly(['repoA']);
-await clickTestId(ev, 'dialog-ok-main');
-check('standalone push completes', await waitFor(async () => !(await has('dialog-push')), 25000));
+await pclick('push-confirm-main');
+check('standalone push completes', await waitFor(async () => !(await pushTabOpen()), 25000));
 
-// rejected push: dialog stays open with per-repo error + summary + Retry
+// rejected push: the panel stays open with per-repo error + summary + Retry
 const scratch = path.resolve('test/integration/.tmp/.walkPushScratch');
 execFileSync('git', ['clone', '-q', bareA, scratch], { stdio: 'pipe' });
 fs.writeFileSync(path.join(scratch, 'remote-side.txt'), 'r\n');
@@ -509,15 +542,15 @@ execFileSync('git', ['commit', '-q', '-m', 'remote side'], { cwd: scratch, stdio
 execFileSync('git', ['push', '-q', 'origin', 'main'], { cwd: scratch, stdio: 'pipe' });
 gitA('commit', '-q', '--allow-empty', '-m', 'walk rejected');
 await sleep(1000);
-await pushChord();
-await waitFor(() => has('dialog-push'));
+await openPush();
 await checkOnly(['repoA']);
-await clickTestId(ev, 'dialog-ok-main');
-check('rejected push keeps dialog open with per-repo error', await waitFor(() => has('push-error'), 25000));
-check('push summary reports failure', await ev(`(doc) => (doc.querySelector('[data-testid="push-summary"]')?.innerText ?? '').includes('failed')`));
-check('failed row offers Retry', await has('push-retry'));
+await pclick('push-confirm-main');
+check('rejected push keeps the panel open with per-repo error', await waitFor(() => phas('push-error'), 25000));
+check('push summary reports failure', await pev(`(doc) => (doc.querySelector('[data-testid="push-summary"]')?.innerText ?? '').includes('failed')`));
+check('failed row offers Retry', await phas('push-retry'));
+check('failed push does not close the tab', await pushTabOpen());
 await shot(wb, 'w18-push-rejected');
-await clickTestId(ev, 'dialog-close');
+await pclick('push-close');
 gitA('remote', 'remove', 'walk-origin');
 gitB('remote', 'remove', 'walk-origin');
 fs.rmSync(bareA, { recursive: true, force: true });

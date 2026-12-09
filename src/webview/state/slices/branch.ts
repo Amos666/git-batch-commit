@@ -159,6 +159,12 @@ export const branchSlice: Slice = (set, get, ctx) => ({
     }
   },
 
+  openPushEditor: (checkedIds, includeAhead = true) => {
+    void ctx.request('ui.openEditor', { view: 'push', checkedIds, includeAhead }).catch((err: ProtocolError) => {
+      set({ lastError: err });
+    });
+  },
+
   requestPush: (checkedIds, includeAhead = true) => {
     const s = get();
     const repoIds = s.repoOrder.filter((id) => s.repos[id]?.branch.name);
@@ -188,6 +194,7 @@ export const branchSlice: Slice = (set, get, ctx) => ({
       },
       dialogBusy: false,
       dialogError: undefined,
+      pushCompleted: false,
     });
     void (async () => {
       try {
@@ -471,6 +478,6 @@ function mergePushResults(get: () => PanelStore, set: SetFn, results: PushRunRes
   if (anyFailed) {
     set({ dialog: { ...cur, results: merged, forceConfirm: false }, dialogBusy: false });
   } else {
-    set({ dialog: null, dialogBusy: false, dialogError: undefined });
+    set({ dialog: null, dialogBusy: false, dialogError: undefined, pushCompleted: true });
   }
 }

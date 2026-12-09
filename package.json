@@ -77,6 +77,12 @@
         "category": "Git Batch Commit"
       },
       {
+        "command": "gitBatchCommit.openCommitEditor",
+        "title": "Open Commit Tool Window in Editor",
+        "category": "Git Batch Commit",
+        "icon": "$(open-preview)"
+      },
+      {
         "command": "gitBatchCommit.showDiff",
         "title": "Show Diff",
         "category": "Git Batch Commit"
@@ -121,6 +127,11 @@
       "view/title": [
         {
           "command": "gitBatchCommit.refresh",
+          "when": "view == gitBatchCommit.commitPanel",
+          "group": "navigation"
+        },
+        {
+          "command": "gitBatchCommit.openCommitEditor",
           "when": "view == gitBatchCommit.commitPanel",
           "group": "navigation"
         }

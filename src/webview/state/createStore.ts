@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { StoreApi, UseBoundStore } from 'zustand';
 import type { Transport } from '../transport/types';
 import { splitRefKey } from './types';
-import type { PanelStore, SliceCtx } from './types';
+import type { PanelStore, SliceCtx, ViewMode } from './types';
 import { coreSlice } from './slices/core';
 import { uiSlice } from './slices/ui';
 import { changelistsSlice } from './slices/changelists';
@@ -21,7 +21,7 @@ export interface PanelStoreInstance {
   request: SliceCtx['request'];
 }
 
-export function createStore(transport: Transport): PanelStoreInstance {
+export function createStore(transport: Transport, viewMode: ViewMode = 'sidebar'): PanelStoreInstance {
   const ctx: SliceCtx = {
     request: transport.request.bind(transport),
     metric: (name, ms) => {
@@ -39,10 +39,14 @@ export function createStore(transport: Transport): PanelStoreInstance {
     ...shelfSlice(set, get, ctx),
     ...stashSlice(set, get, ctx),
     ...logSlice(set, get, ctx),
+    viewMode,
   }) as PanelStore) as UseBoundStore<StoreApi<PanelStore>>;
 
   const dispatchCommand = (command: string): void => {
     const s = usePanelStore.getState();
+    if (s.viewMode !== 'sidebar') {
+      return;
+    }
     if ((s.dialog || s.branchPicker || s.contextMenu) && command !== 'refresh') {
       return;
     }
@@ -53,9 +57,6 @@ export function createStore(transport: Transport): PanelStoreInstance {
         break;
       case 'commitAndPush':
         void s.commit({ pushAfter: true });
-        break;
-      case 'push':
-        s.requestPush([]);
         break;
       case 'diff': {
         const first = refs[0];
@@ -114,6 +115,11 @@ export function createStore(transport: Transport): PanelStoreInstance {
         });
       }),
       transport.onEvent('ui.command', ({ command }) => dispatchCommand(command)),
+      transport.onEvent('push.scope', ({ checkedIds, includeAhead }) => {
+        if (usePanelStore.getState().viewMode === 'editor-push') {
+          usePanelStore.getState().requestPush(checkedIds, includeAhead);
+        }
+      }),
     ];
     void usePanelStore.getState().init();
     return () => offs.forEach((off) => off());

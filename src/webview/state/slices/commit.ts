@@ -177,7 +177,7 @@ export const commitSlice: Slice = (set, get, ctx) => {
           }
         }
         if (pushAfter) {
-          get().requestPush(okRepos, allOk);
+          get().openPushEditor(okRepos, allOk);
         }
       }
     } catch (err) {

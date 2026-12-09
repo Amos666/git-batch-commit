@@ -10,6 +10,7 @@ export const uiSlice: Slice = (set, get) => ({
   dialog: null,
   dialogBusy: false,
   optionsOpen: false,
+  pushCompleted: false,
 
   setActiveTab: (tab) => {
     set({ activeTab: tab, contextMenu: null });

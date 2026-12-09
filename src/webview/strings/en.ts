@@ -404,6 +404,9 @@ export const STRINGS = {
     pushed: 'Pushed',
     pushFailed: 'Push failed',
   },
+  editor: {
+    pushEmpty: 'Nothing to push. Start a push from the Commit tool window or the Push command.',
+  },
   misc: {
     partial: 'Partial',
     partialTooltip: 'Only selected hunks/lines are included',

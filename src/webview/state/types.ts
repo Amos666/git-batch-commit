@@ -38,6 +38,9 @@ export const splitRefKey = (key: string): ChangelistFileRef => {
 
 export type TabId = 'commit' | 'shelf' | 'stash';
 
+/** Which webview hosts this store: the sidebar views or an editor-area panel. */
+export type ViewMode = 'sidebar' | 'editor-commit' | 'editor-push';
+
 export interface ViewOptions {
   groupByDirectory: boolean;
   showUnversioned: boolean;
@@ -138,6 +141,7 @@ export interface LogViewState {
 
 export interface PanelStore {
   // core
+  viewMode: ViewMode;
   panelState: PanelState;
   unavailableReason?: UnavailableReason;
   settings: PanelSettings | null;
@@ -161,6 +165,8 @@ export interface PanelStore {
   dialogBusy: boolean;
   dialogError?: string;
   optionsOpen: boolean;
+  /** every repo of the last push succeeded; the editor Push panel closes itself */
+  pushCompleted: boolean;
 
   // changelists / mode
   changelists: ChangelistState | null;
@@ -258,6 +264,8 @@ export interface PanelStore {
   pullRepo: (repoId: string) => Promise<void>;
   pushRepo: (repoId: string) => Promise<void>;
   requestPush: (checkedIds: string[], includeAhead?: boolean) => void;
+  /** ask the host to open the Push tool window in the editor area */
+  openPushEditor: (checkedIds: string[], includeAhead?: boolean) => void;
   confirmPush: () => Promise<void>;
   togglePushRepo: (repoId: string) => void;
   togglePushExpand: (repoId: string) => void;

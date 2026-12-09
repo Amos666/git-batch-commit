@@ -47,7 +47,13 @@ const diffviewOptions = {
 
 /** @type {import('esbuild').BuildOptions} */
 const devOptions = {
-  entryPoints: ['src/webview/dev/devMain.tsx', 'src/webview/dev/index.html', 'src/webview/dev/log.html'],
+  entryPoints: [
+    'src/webview/dev/devMain.tsx',
+    'src/webview/dev/index.html',
+    'src/webview/dev/log.html',
+    'src/webview/dev/push.html',
+    'src/webview/dev/commit-editor.html',
+  ],
   bundle: true,
   outdir: 'dist/dev',
   platform: 'browser',

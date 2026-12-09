@@ -149,6 +149,32 @@ try {
   check('no error banner in log view', await log.eval(`!document.querySelector('[data-testid="banner-error"], [data-testid="log-error"]')`));
   await log.screenshot('test/manual-run/dev-harness-log.png');
   log.ws.close();
+
+  // --- Push editor-area harness ---
+  const push = await openTab(`http://127.0.0.1:${PORT}/push.html`);
+  check('push panel renders standalone', await push.waitFor(`!!document.querySelector('[data-testid="push-panel"]')`));
+  check('push panel lists repo rows', await push.waitFor(`document.querySelectorAll('[data-testid="push-repo"]').length >= 2`));
+  check('push panel has no modal dialog shell', await push.eval(`!document.querySelector('[data-testid="dialog-push"]')`));
+  await push.eval(`document.querySelector('[data-testid="push-repo"] [data-testid="push-expand"]').click()`);
+  check('outgoing commits listed', await push.waitFor(`document.querySelectorAll('[data-testid="push-commit"]').length >= 1`));
+  await push.eval(`document.querySelector('[data-testid="push-commit"]').click()`);
+  check('commit selection loads the files pane', await push.waitFor(`document.querySelectorAll('[data-testid="push-file"]').length > 0`));
+  await push.screenshot('test/manual-run/dev-harness-push.png');
+  await push.eval(`document.querySelector('[data-testid="push-confirm-main"]').click()`);
+  check('successful push empties the panel (host closes the tab)', await push.waitFor(`!!document.querySelector('[data-testid="push-empty"]')`));
+  push.ws.close();
+
+  // --- Commit editor-area harness ---
+  const editor = await openTab(`http://127.0.0.1:${PORT}/commit-editor.html`);
+  check('commit editor renders standalone', await editor.waitFor(`!!document.querySelector('[data-testid="commit-editor"]')`));
+  check('commit editor has no tab bar', await editor.eval(`!document.querySelector('[data-testid="tabbar"]')`));
+  check('left column holds the change tree', await editor.eval(`!!document.querySelector('.gbc-editor-left [data-testid="change-tree"]')`));
+  check('right column holds message + commit actions', await editor.eval(
+    `!!document.querySelector('.gbc-editor-right [data-testid="commit-message"]') && !!document.querySelector('.gbc-editor-right [data-testid="commit-push-button"]')`,
+  ));
+  check('file rows rendered in the editor layout', await editor.waitFor(`document.querySelectorAll('[data-testid="file-row"]').length >= 3`));
+  await editor.screenshot('test/manual-run/dev-harness-commit-editor.png');
+  editor.ws.close();
 } finally {
   shell.kill();
   server.kill();
